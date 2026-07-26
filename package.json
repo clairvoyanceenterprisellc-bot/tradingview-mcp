@@ -28,6 +28,6 @@
     "chrome-remote-interface": "^0.33.2"
   },
   "devDependencies": {
-    "eslint": "^9.39.4"
+    "eslint": "^10.8.0"
   }
 }
