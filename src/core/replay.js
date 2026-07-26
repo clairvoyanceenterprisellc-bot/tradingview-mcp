@@ -92,6 +92,26 @@ export async function autoplay({ speed, _deps } = {}) {
   return { success: true, autoplay_active: !!isAutoplay, delay_ms: currentDelay };
 }
 
+// stopReplay() triggers a "Leave current replay?" confirmation dialog
+// (with a "Save this replay" checkbox) — the replay session isn't actually
+// torn down until "Leave" is clicked. Leaving the checkbox on can also
+// spawn a follow-up "Continue your last replay?" prompt on next load, so
+// uncheck it before confirming.
+async function dismissLeaveReplayDialog(evaluate) {
+  return evaluate(`
+    (function() {
+      var buttons = Array.from(document.querySelectorAll('button'));
+      var leave = buttons.find(function(b) { return b.textContent.trim() === 'Leave'; });
+      if (!leave) return false;
+      var checkbox = Array.from(document.querySelectorAll('input[type="checkbox"]'))
+        .find(function(c) { return c.checked; });
+      if (checkbox) checkbox.click();
+      leave.click();
+      return true;
+    })()
+  `);
+}
+
 export async function stop({ _deps } = {}) {
   const { evaluate, getReplayApi } = _resolve(_deps);
   const rp = await getReplayApi();
@@ -100,6 +120,21 @@ export async function stop({ _deps } = {}) {
     return { success: true, action: 'already_stopped' };
   }
   await evaluate(`${rp}.stopReplay()`);
+
+  // Poll for the confirmation dialog and dismiss it, then poll for the
+  // session to actually end — isReplayStarted() doesn't flip until the
+  // dialog is confirmed.
+  let stillStarted = true;
+  for (let i = 0; i < 20; i++) {
+    stillStarted = await evaluate(wv(`${rp}.isReplayStarted()`));
+    if (!stillStarted) break;
+    await dismissLeaveReplayDialog(evaluate);
+    await new Promise(r => setTimeout(r, 250));
+  }
+
+  if (stillStarted) {
+    throw new Error('Replay failed to stop — a confirmation dialog may still be open.');
+  }
   return { success: true, action: 'replay_stopped' };
 }
 

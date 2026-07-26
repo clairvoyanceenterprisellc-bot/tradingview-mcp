@@ -258,8 +258,10 @@ describe('autoplay() — delay validation', () => {
 
 describe('stop()', () => {
   it('calls stopReplay when started', async () => {
+    // isReplayStarted() is true for the initial check, then flips false —
+    // simulating the session ending cleanly with no confirmation dialog.
     const { _deps, evaluate } = mockDeps({
-      'isReplayStarted': true,
+      'isReplayStarted': (callIdx) => callIdx === 0,
       'stopReplay': undefined,
     });
     const result = await stop({ _deps });
@@ -267,6 +269,20 @@ describe('stop()', () => {
     assert.equal(result.action, 'replay_stopped');
     const stopCall = evaluate.calls.find(c => c.includes('stopReplay'));
     assert.ok(stopCall, 'stopReplay was called');
+  });
+
+  it('dismisses the "Leave current replay?" confirmation dialog if isReplayStarted stays true', async () => {
+    // isReplayStarted() is true for the initial check and the first poll,
+    // then flips false only after the dialog-dismiss click fires once.
+    let dismissed = false;
+    const { _deps, evaluate } = mockDeps({
+      "textContent.trim() === 'Leave'": () => { dismissed = true; return true; },
+      'isReplayStarted': () => !dismissed,
+      'stopReplay': undefined,
+    });
+    const result = await stop({ _deps });
+    assert.equal(result.success, true);
+    assert.ok(dismissed, 'Leave dialog dismiss logic ran');
   });
 
   it('returns already_stopped when not started', async () => {
